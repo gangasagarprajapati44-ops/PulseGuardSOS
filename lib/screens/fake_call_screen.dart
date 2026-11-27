@@ -1,5 +1,6 @@
 ﻿import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/fake_ai_voice_service.dart';
 import '../services/fake_call_service.dart';
 
 class FakeCallScreen extends StatefulWidget {
@@ -8,7 +9,7 @@ class FakeCallScreen extends StatefulWidget {
 
   const FakeCallScreen({
     super.key,
-    this.callerName = 'DAD',
+    this.callerName = 'RAHUL',
     this.callerNumber = '+91 98XXX XXXXX',
   });
 
@@ -19,21 +20,65 @@ class FakeCallScreen extends StatefulWidget {
 class _FakeCallScreenState extends State<FakeCallScreen> {
   bool _isConnected = false;
   bool _isMuted = false;
-  bool _isSpeakerOn = false;
+  bool _isSpeakerOn = true;
+  bool _aiSpeaking = false;
   int _secondsElapsed = 0;
+  String _lastAiCaption = 'Incoming call from Rahul...';
+
+  final TextEditingController _userReplyController = TextEditingController();
+
   Timer? _callTimer;
+  Timer? _autoStartTimer;
 
   @override
   void initState() {
     super.initState();
+    FakeAiVoiceService.instance.resetConversation();
     FakeCallService.instance.startRingtone();
   }
 
   @override
   void dispose() {
     _callTimer?.cancel();
+    _autoStartTimer?.cancel();
+    _userReplyController.dispose();
     FakeCallService.instance.stopRingtone();
+    FakeAiVoiceService.instance.stopSpeaking();
     super.dispose();
+  }
+
+  void _playRahulText(String text) {
+    final clean = text.trim();
+    if (!_isConnected || clean.isEmpty) return;
+
+    setState(() {
+      _aiSpeaking = !_isMuted;
+      _lastAiCaption = 'Rahul: "$clean"';
+    });
+
+    FakeAiVoiceService.instance.speakSentencesWithPause(
+      clean,
+      muted: _isMuted,
+      onChunkUpdate: (chunk, finishedAll) {
+        if (!mounted) return;
+        setState(() {
+          if (chunk.isNotEmpty) {
+            _lastAiCaption = 'Rahul: "$chunk"';
+          }
+          if (finishedAll) {
+            _aiSpeaking = false;
+          }
+        });
+      },
+    );
+  }
+
+  void _sendUserReplyAndGetRahulResponse(String userText) {
+    final trimmed = userText.trim();
+    if (!_isConnected) return;
+    final rahulReply = FakeAiVoiceService.instance.generateRahulReply(trimmed);
+    _userReplyController.clear();
+    _playRahulText(rahulReply);
   }
 
   void _acceptCall() {
@@ -41,17 +86,27 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
     setState(() {
       _isConnected = true;
       _secondsElapsed = 0;
+      _lastAiCaption = 'Rahul connecting...';
     });
+
     _callTimer?.cancel();
     _callTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       setState(() => _secondsElapsed++);
     });
+
+    _autoStartTimer?.cancel();
+    _autoStartTimer = Timer(const Duration(milliseconds: 650), () {
+      if (!mounted || !_isConnected) return;
+      _playRahulText(FakeAiVoiceService.openingLine);
+    });
   }
 
   void _endOrDeclineCall() {
     _callTimer?.cancel();
+    _autoStartTimer?.cancel();
     FakeCallService.instance.stopRingtone();
+    FakeAiVoiceService.instance.stopSpeaking();
     if (Navigator.of(context).canPop()) {
       Navigator.of(context).pop();
     }
@@ -78,8 +133,8 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
           borderRadius: BorderRadius.circular(36),
           onTap: onTap,
           child: Container(
-            width: 64,
-            height: 64,
+            width: 58,
+            height: 58,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: active ? Colors.white : circleColor,
@@ -90,24 +145,24 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
               boxShadow: [
                 BoxShadow(
                   color: circleColor.withValues(alpha: 0.35),
-                  blurRadius: 16,
+                  blurRadius: 14,
                   spreadRadius: 1,
                 ),
               ],
             ),
             child: Icon(
               icon,
-              size: 28,
+              size: 25,
               color: active ? const Color(0xFF070B12) : iconColor,
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Text(
           label,
           style: const TextStyle(
             color: Colors.white70,
-            fontSize: 11,
+            fontSize: 10,
             fontWeight: FontWeight.w600,
             letterSpacing: 0.6,
           ),
@@ -118,10 +173,14 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final screenSize = MediaQuery.sizeOf(context);
+
     return Scaffold(
       backgroundColor: const Color(0xFF060A11),
-      body: SizedBox.expand(
-        child: Container(
+      body: SizedBox(
+        width: screenSize.width,
+        height: screenSize.height,
+        child: DecoratedBox(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
@@ -140,11 +199,12 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                   child: ConstrainedBox(
                     constraints: BoxConstraints(
                       minHeight: constraints.maxHeight,
+                      minWidth: constraints.maxWidth,
                     ),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 24,
-                        vertical: 28,
+                        horizontal: 20,
+                        vertical: 22,
                       ),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -153,8 +213,8 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 5,
+                                  horizontal: 14,
+                                  vertical: 6,
                                 ),
                                 decoration: BoxDecoration(
                                   color: Colors.white.withValues(alpha: 0.06),
@@ -167,7 +227,9 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                                 ),
                                 child: Text(
                                   _isConnected
-                                      ? 'CONNECTED • ${_formattedDuration()}'
+                                      ? (_aiSpeaking
+                                          ? 'RAHUL SPEAKING • ${_formattedDuration()}'
+                                          : 'CONNECTED • ${_formattedDuration()}')
                                       : 'INCOMING VOICE CALL',
                                   style: TextStyle(
                                     color: _isConnected
@@ -179,60 +241,186 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 28),
+                              const SizedBox(height: 18),
                               Container(
-                                width: 108,
-                                height: 108,
+                                width: 96,
+                                height: 96,
                                 decoration: BoxDecoration(
                                   shape: BoxShape.circle,
                                   color: const Color(0xFF152238),
                                   border: Border.all(
-                                    color: _isConnected
-                                        ? const Color(0xFF69F0AE)
-                                        : const Color(0xFF00F0FF),
-                                    width: 2.5,
+                                    color: _aiSpeaking
+                                        ? const Color(0xFF00F0FF)
+                                        : (_isConnected
+                                            ? const Color(0xFF69F0AE)
+                                            : const Color(0xFF00F0FF)),
+                                    width: _aiSpeaking ? 3.5 : 2.5,
                                   ),
                                 ),
-                                child: const Icon(
-                                  Icons.person,
-                                  size: 58,
+                                child: Icon(
+                                  _aiSpeaking
+                                      ? Icons.record_voice_over
+                                      : Icons.person,
+                                  size: 52,
                                   color: Colors.white,
                                 ),
                               ),
-                              const SizedBox(height: 20),
+                              const SizedBox(height: 14),
                               Text(
                                 widget.callerName,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 28,
+                                  fontSize: 25,
                                   fontWeight: FontWeight.bold,
                                 ),
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 4),
                               Text(
                                 widget.callerNumber,
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: Colors.white60,
-                                  fontSize: 15,
+                                  fontSize: 14,
                                   letterSpacing: 0.5,
                                 ),
                               ),
                               const SizedBox(height: 14),
-                              Text(
-                                _isConnected
-                                    ? (_isMuted ? 'Microphone Muted' : 'Audio Active')
-                                    : 'Classic Ringtone • Tap Accept to Answer',
-                                textAlign: TextAlign.center,
-                                style: const TextStyle(
-                                  color: Colors.white54,
-                                  fontSize: 13,
+                              if (_isConnected) ...[
+                                Container(
+                                  width: double.infinity,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 10,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.05),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(color: Colors.white12),
+                                  ),
+                                  child: Text(
+                                    _lastAiCaption,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 13,
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _userReplyController,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                        ),
+                                        onSubmitted: (val) =>
+                                            _sendUserReplyAndGetRahulResponse(
+                                          val,
+                                        ),
+                                        decoration: InputDecoration(
+                                          hintText:
+                                              'Aap kya bole? (jaise: Main nikal raha hoon)',
+                                          hintStyle: const TextStyle(
+                                            color: Colors.white38,
+                                            fontSize: 12,
+                                          ),
+                                          filled: true,
+                                          fillColor: Colors.white
+                                              .withValues(alpha: 0.06),
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 10,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            borderSide: const BorderSide(
+                                              color: Colors.white24,
+                                            ),
+                                          ),
+                                          enabledBorder: OutlineInputBorder(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            borderSide: const BorderSide(
+                                              color: Colors.white24,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    ElevatedButton(
+                                      style: ElevatedButton.styleFrom(
+                                        backgroundColor: const Color(0xFF00F0FF),
+                                        foregroundColor: const Color(0xFF060A11),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 12,
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius:
+                                              BorderRadius.circular(12),
+                                        ),
+                                      ),
+                                      onPressed: () =>
+                                          _sendUserReplyAndGetRahulResponse(
+                                        _userReplyController.text,
+                                      ),
+                                      child: const Text(
+                                        'REPLY',
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 8,
+                                  alignment: WrapAlignment.center,
+                                  children: FakeAiVoiceService
+                                      .quickDistractionLines
+                                      .map(
+                                    (preset) => ActionChip(
+                                      backgroundColor:
+                                          const Color(0xFF122338),
+                                      side: const BorderSide(
+                                        color: Colors.white24,
+                                      ),
+                                      label: Text(
+                                        preset,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white70,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                      onPressed: () => _playRahulText(preset),
+                                    ),
+                                  )
+                                      .toList(),
+                                ),
+                              ] else
+                                const Text(
+                                  'Classic Ringtone • Tap Accept to Answer',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 13,
+                                  ),
+                                ),
                             ],
                           ),
-                          const SizedBox(height: 36),
+                          const SizedBox(height: 20),
                           if (!_isConnected)
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -254,9 +442,10 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                           else
                             Column(
                               children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceEvenly,
+                                Wrap(
+                                  alignment: WrapAlignment.center,
+                                  spacing: 22,
+                                  runSpacing: 14,
                                   children: [
                                     _buildCallActionButton(
                                       icon: _isMuted
@@ -265,8 +454,24 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                                       label: _isMuted ? 'UNMUTE' : 'MUTE',
                                       circleColor: const Color(0xFF1A2639),
                                       active: _isMuted,
-                                      onTap: () => setState(
-                                        () => _isMuted = !_isMuted,
+                                      onTap: () {
+                                        final nextMute = !_isMuted;
+                                        if (nextMute) {
+                                          FakeAiVoiceService.instance
+                                              .stopSpeaking();
+                                        }
+                                        setState(() {
+                                          _isMuted = nextMute;
+                                          if (nextMute) _aiSpeaking = false;
+                                        });
+                                      },
+                                    ),
+                                    _buildCallActionButton(
+                                      icon: Icons.replay,
+                                      label: 'REPEAT',
+                                      circleColor: const Color(0xFF123347),
+                                      onTap: () => _playRahulText(
+                                        FakeAiVoiceService.openingLine,
                                       ),
                                     ),
                                     _buildCallActionButton(
@@ -282,7 +487,7 @@ class _FakeCallScreenState extends State<FakeCallScreen> {
                                     ),
                                   ],
                                 ),
-                                const SizedBox(height: 28),
+                                const SizedBox(height: 20),
                                 _buildCallActionButton(
                                   icon: Icons.call_end,
                                   label: 'END CALL',
