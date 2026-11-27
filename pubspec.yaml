@@ -52,7 +52,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
-  flutter_launcher_icons:
+flutter_launcher_icons:
   android: true
   ios: false
   web:
@@ -63,3 +63,4 @@ dev_dependencies:
   image_path: "assets/app_icon.png"
   adaptive_icon_background: "#05080D"
   adaptive_icon_foreground: "assets/app_icon.png"
+
